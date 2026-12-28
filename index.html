@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#103b2c"><meta name="description" content="Controle de estoque, vendas e financeiro do BAR DA ELNA.">
+  <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
+  <title>BAR DA ELNA</title>
+</head>
+<body>
+  <header class="topbar"><div class="brand"><div class="brand-mark">E</div><div><strong>BAR DA ELNA</strong><small>Gestão inteligente</small></div></div><div class="top-actions"><span id="connection" class="status">Verificando conexão…</span><button id="logoutBtn" class="ghost hidden">Sair</button></div></header>
+  <main>
+    <section id="authView" class="auth-wrap"><div class="auth-card"><p class="eyebrow">BEM-VINDO(A)</p><h1>Seu bar, sob controle.</h1><p class="muted">Entre com seu acesso para abrir o painel de gestão.</p><form id="authForm"><label>E-mail<input id="email" type="email" autocomplete="email" required placeholder="seu@email.com"></label><label>Senha<input id="password" type="password" autocomplete="current-password" required minlength="6" placeholder="Mínimo de 6 caracteres"></label><button class="primary full" type="submit">Entrar</button></form><button id="signupBtn" class="link-btn">Criar meu primeiro acesso</button><p id="authMessage" class="message" aria-live="polite"></p></div></section>
+    <section id="appView" class="hidden">
+      <div class="welcome"><div><p class="eyebrow">PAINEL PRINCIPAL</p><h1>Bom trabalho!</h1><p class="muted">Acompanhe a operação do BAR DA ELNA.</p></div><div class="date-chip" id="today"></div></div>
+      <div class="notice"><strong>Primeira configuração</strong><span>O banco está pronto. Cadastre os produtos e valide os saldos antes de usar o sistema na operação diária. Nenhum estoque histórico foi importado automaticamente.</span></div>
+      <div class="metric-grid"><article class="metric"><span>Produtos cadastrados</span><strong id="productCount">—</strong><small>Cadastro ativo</small></article><article class="metric"><span>Estoque registrado</span><strong id="stockCount">—</strong><small>Unidades / quantidades</small></article><article class="metric"><span>Movimentações</span><strong id="movementCount">—</strong><small>Registros no banco</small></article></div>
+      <nav class="tabs" aria-label="Seções"><button class="tab active" data-tab="overview">Visão geral</button><button class="tab" data-tab="products">Produtos</button><button class="tab" data-tab="movements">Estoque</button></nav>
+      <section id="overviewPanel" class="panel"><div class="panel-head"><div><p class="eyebrow">RESUMO</p><h2>Atividade recente</h2></div><button class="outline" id="refreshBtn">Atualizar</button></div><div id="recentList" class="empty">Nenhuma movimentação registrada ainda.</div></section>
+      <section id="productsPanel" class="panel hidden"><div class="panel-head"><div><p class="eyebrow">CATÁLOGO</p><h2>Produtos</h2></div><button class="primary" id="addProductBtn">+ Novo produto</button></div><form id="productForm" class="product-form hidden"><label>Nome<input id="productName" required placeholder="Ex.: Skol 600ml"></label><label>Categoria<select id="productCategory"><option>Cervejas</option><option>Refrigerantes</option><option>Águas</option><option>Ice</option><option>Outros</option></select></label><label>Unidade<input id="productUnit" value="unidade" required></label><label>Preço de venda (R$)<input id="salePrice" type="number" min="0" step="0.01"></label><label>Preço de compra (R$)<input id="purchasePrice" type="number" min="0" step="0.01"></label><div class="form-actions"><button class="primary" type="submit">Salvar produto</button><button class="ghost" type="button" id="cancelProductBtn">Cancelar</button></div></form><div id="productList" class="empty">Carregando produtos…</div></section>
+      <section id="movementsPanel" class="panel hidden"><div class="panel-head"><div><p class="eyebrow">RASTREABILIDADE</p><h2>Movimentações de estoque</h2></div></div><p class="muted">As entradas, vendas, consumo próprio, perdas e ajustes serão registrados separadamente. A origem do investimento de R$ 1.000 também terá rastreabilidade própria.</p><div id="movementList" class="empty">Nenhuma movimentação registrada ainda.</div></section>
+      <footer>BAR DA ELNA · Sistema em implantação · Valores e saldos só serão exibidos quando registrados e conferidos.</footer>
+    </section>
+  </main>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
+</body></html>
