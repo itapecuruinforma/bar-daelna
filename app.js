@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 (() => {
   'use strict';
   const $ = id => document.getElementById(id), cfg = window.BAR_CONFIG || {};
