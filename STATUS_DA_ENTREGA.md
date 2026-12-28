@@ -21,7 +21,7 @@ Projeto Supabase `bar-da-elna` (`avzedrxccwvmpxwsptet`). A estrutura já tinha 2
 
 ## Ainda necessário antes de considerar em operação
 
-1. Publicar estes arquivos no site do bar e confirmar o endereço HTTPS e a versão efetivamente carregada no celular. Este trabalho foi gravado na pasta local; a publicação final não foi confirmada.
+1. Confirmar no Cloudflare que a nova versão da branch `main` terminou o deploy e está servindo o endereço HTTPS no celular. Os arquivos já foram enviados ao GitHub; não consegui confirmar o estado atual do Worker a partir deste ambiente.
 2. Entrar com o usuário real e conferir uma auditoria física inicial. As quantidades e movimentos existentes devem ser reconciliados com o estoque no bar antes de confiar nos saldos.
 3. Importar ou reconciliar, com as datas e valores conferidos, o histórico completo da planilha/conversas. O banco contém dados-base, mas não há garantia de que todas as compras, vendas, fiados e despesas antigas estejam importadas.
 4. Validar uma venda, um fiado, um pagamento, uma compra, uma auditoria e um pagamento da funcionária no site publicado, usando o login real.
