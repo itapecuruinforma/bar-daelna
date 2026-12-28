@@ -1,207 +1,74 @@
+Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 (() => {
-  const $ = (id) => document.getElementById(id);
-  const cfg = window.BAR_CONFIG || {};
-  const ready = window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY;
-  const client = ready ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
-  const authView = $('authView'), appView = $('appView'), authMessage = $('authMessage');
-  $('today').textContent = new Intl.DateTimeFormat('pt-BR', {dateStyle:'full'}).format(new Date());
-
-  const setMessage = (message) => { authMessage.textContent = message; };
-  function showApp(on) {
-    authView.classList.toggle('hidden', on);
-    appView.classList.toggle('hidden', !on);
-    $('logoutBtn').classList.toggle('hidden', !on);
+  'use strict';
+  const $ = id => document.getElementById(id), cfg = window.BAR_CONFIG || {};
+  const client = window.supabase && cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
+  const state = { user:null, products:[], moves:[], sales:[], items:[], entries:[], employees:[], attendance:[], payments:[], audits:[], auditItems:[], investment:[], loadErrors:[], tab:'overview' };
+  const today = () => new Date().toISOString().slice(0,10), esc = s => String(s ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const money = n => Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}), qty = n => Number(n||0).toLocaleString('pt-BR',{maximumFractionDigits:3});
+  const day = d => d ? new Date(d).toLocaleDateString('pt-BR') : '—', stamp = d => d ? new Date(d).toLocaleString('pt-BR') : '—';
+  const statusText = {paid:'Pago',fiado:'Fiado',partial:'Parcial',cancelled:'Cancelada',purchase:'Compra',sale:'Venda',own_use:'Consumo próprio',loss:'Perda',adjustment_in:'Ajuste de entrada',adjustment_out:'Ajuste de saída',return:'Devolução',cash:'Dinheiro',pix:'Pix',card:'Cartão',other:'Outro',mixed:'Misto'};
+  function notify(message, error=false){const t=$('toast');t.textContent=message;t.classList.toggle('error',error);t.classList.add('show');clearTimeout(notify.timer);notify.timer=setTimeout(()=>t.classList.remove('show'),3600)}
+  function fail(e){console.error(e);notify(e?.message||'Não foi possível concluir. Confira sua conexão e tente de novo.',true)}
+  async function rows(table, select='*', order='created_at', ascending=false){let q=client.from(table).select(select);if(order)q=q.order(order,{ascending});const {data,error}=await q;if(error)throw error;return data||[]}
+  async function save(table,row){const {data,error}=await client.from(table).insert(row).select().single();if(error)throw error;return data}
+  async function refresh(){
+    if(!client||!state.user)return;
+    const results=await Promise.allSettled([
+      rows('products','id,name,category,unit,sale_price,purchase_price,active,notes','name',true),rows('inventory_movements','id,product_id,movement_type,quantity,unit_cost,source,occurred_at,notes','occurred_at'),
+      rows('sales','id,sold_at,payment_status,payment_method,customer_name,total_amount,amount_received,notes','sold_at'),rows('sale_items','id,sale_id,product_id,quantity,unit_price,line_total',null),
+      rows('financial_entries','id,entry_type,amount,payment_method,account_bucket,description,occurred_at,related_sale_id,notes','occurred_at'),rows('employees','id,name,monthly_salary,active,notes','name',true),
+      rows('employee_attendance','id,employee_id,work_date,status,entry_time,exit_time,notes','work_date'),rows('employee_payments','id,employee_id,payment_type,amount,paid_at,notes','paid_at'),
+      rows('audits','id,audited_at,status,notes','audited_at'),rows('audit_items','id,audit_id,product_id,physical_quantity,expected_quantity,difference,notes','id'),
+      rows('investment_ledger','id,event_type,amount,product_id,quantity,occurred_at,notes','occurred_at')
+    ]);
+    const keys=['products','moves','sales','items','entries','employees','attendance','payments','audits','auditItems','investment'];
+    state.loadErrors=[];results.forEach((r,i)=>{if(r.status==='fulfilled')state[keys[i]]=r.value;else{state[keys[i]]=[];state.loadErrors.push(keys[i]);console.error(keys[i],r.reason)}});
+    render();
   }
-  function money(value) {
-    return value == null ? '—' : Number(value).toLocaleString('pt-BR', {style:'currency', currency:'BRL'});
-  }
-  function quantity(value) {
-    return Number(value || 0).toLocaleString('pt-BR', {maximumFractionDigits:3});
-  }
-  function escapeHtml(value) {
-    return String(value ?? '').replace(/[&<>"']/g, character => ({
-      '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
-    }[character]));
-  }
-  function showLoadError(error) {
-    console.error('Erro ao carregar dados do BAR DA ELNA:', error);
-    const message = escapeHtml(error?.message || 'Não foi possível carregar os dados. Tente atualizar.');
-    ['productList','movementList','recentList'].forEach(id => {
-      $(id).innerHTML = '<div class="empty">Falha ao carregar dados: ' + message + '</div>';
-    });
-    $('productCount').textContent = '—';
-    $('stockCount').textContent = '—';
-    $('movementCount').textContent = '—';
-  }
-
-  async function loadData() {
-    if (!client) return;
-    $('productList').textContent = 'Carregando produtos…';
-    $('movementList').textContent = 'Carregando movimentações…';
-    $('recentList').textContent = 'Carregando atividade…';
-
-    try {
-      const {data: products, error: productError} = await client
-        .from('products')
-        .select('id,name,category,unit,sale_price,active')
-        .eq('active', true)
-        .order('name');
-      if (productError) throw productError;
-
-      // Sem products(name): evita relacionamento ambíguo no PostgREST.
-      const movements = [];
-      const pageSize = 500;
-      for (let offset = 0; ; offset += pageSize) {
-        const {data, error} = await client
-          .from('inventory_movements')
-          .select('id,movement_type,quantity,occurred_at,source,product_id')
-          .order('occurred_at', {ascending:false})
-          .range(offset, offset + pageSize - 1);
-        if (error) throw error;
-        const page = data || [];
-        movements.push(...page);
-        if (page.length < pageSize) break;
-      }
-
-      const productById = new Map(products.map(product => [product.id, product]));
-      const incoming = new Set(['purchase','adjustment_in','return']);
-      const outgoing = new Set(['sale','own_use','loss','adjustment_out']);
-      const stockByProduct = new Map(products.map(product => [product.id, 0]));
-      movements.forEach(movement => {
-        const sign = incoming.has(movement.movement_type) ? 1 :
-          outgoing.has(movement.movement_type) ? -1 : 0;
-        stockByProduct.set(
-          movement.product_id,
-          (stockByProduct.get(movement.product_id) || 0) + sign * Number(movement.quantity || 0)
-        );
-      });
-
-      const totalStock = [...stockByProduct.values()].reduce((total, stock) => total + stock, 0);
-      $('productCount').textContent = products.length.toLocaleString('pt-BR');
-      $('stockCount').textContent = quantity(totalStock);
-      $('movementCount').textContent = movements.length.toLocaleString('pt-BR');
-
-      $('productList').innerHTML = products.length
-        ? products.map(product => `
-          <div class="item-row">
-            <div><strong>${escapeHtml(product.name)}</strong><small>${escapeHtml(product.category)} · ${escapeHtml(product.unit)}</small></div>
-            <div><strong>${money(product.sale_price)}</strong><small>${product.active ? 'Ativo' : 'Inativo'}</small></div>
-          </div>`).join('')
-        : '<div class="empty">Nenhum produto cadastrado.</div>';
-
-      const movementHtml = movements.length
-        ? movements.map(movement => {
-          const product = productById.get(movement.product_id);
-          const date = movement.occurred_at
-            ? new Date(movement.occurred_at).toLocaleString('pt-BR')
-            : 'Data não informada';
-          return `
-            <div class="item-row">
-              <div><strong>${escapeHtml(product?.name || 'Produto não localizado')}</strong><small>${escapeHtml(movement.movement_type)} · ${escapeHtml(movement.source)}</small></div>
-              <div><strong>${quantity(movement.quantity)}</strong><small>${escapeHtml(date)}</small></div>
-            </div>`;
-        }).join('')
-        : '<div class="empty">Nenhuma movimentação registrada ainda.</div>';
-
-      $('movementList').innerHTML = movementHtml;
-      $('recentList').innerHTML = movementHtml;
-    } catch (error) {
-      showLoadError(error);
-    }
-  }
-
-  async function syncSession() {
-    if (!client) {
-      $('connection').textContent = 'Configuração pendente';
-      setMessage('Não foi possível conectar ao banco. Confira config.js.');
-      return;
-    }
-    const {data:{session}, error} = await client.auth.getSession();
-    if (error) {
-      setMessage(error.message);
-      return;
-    }
-    showApp(!!session);
-    $('connection').textContent = navigator.onLine ? 'Conectado' : 'Offline';
-    if (session) await loadData();
-  }
-
-  $('authForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!client) return;
-    setMessage('Entrando…');
-    const {error} = await client.auth.signInWithPassword({
-      email:$('email').value,
-      password:$('password').value
-    });
-    setMessage(error ? error.message : '');
-    if (!error) await syncSession();
-  });
-
-  $('signupBtn').addEventListener('click', async () => {
-    if (!client) return;
-    const email = $('email').value, password = $('password').value;
-    if (!email || password.length < 6) {
-      setMessage('Informe e-mail e senha com pelo menos 6 caracteres.');
-      return;
-    }
-    setMessage('Criando acesso…');
-    const {error} = await client.auth.signUp({email,password});
-    setMessage(error ? error.message : 'Cadastro solicitado. Se a confirmação por e-mail estiver ativa, verifique sua caixa de entrada.');
-  });
-
-  $('logoutBtn').addEventListener('click', async () => {
-    if (client) await client.auth.signOut();
-    showApp(false);
-  });
-  $('refreshBtn').addEventListener('click', loadData);
-  $('addProductBtn').addEventListener('click', () => $('productForm').classList.remove('hidden'));
-  $('cancelProductBtn').addEventListener('click', () => $('productForm').classList.add('hidden'));
-
-  $('productForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!client) return;
-    const {data:{user}, error:userError} = await client.auth.getUser();
-    if (userError || !user) {
-      alert('Sua sessão expirou. Entre novamente.');
-      return;
-    }
-    const row = {
-      owner_id:user.id,
-      name:$('productName').value.trim(),
-      category:$('productCategory').value,
-      unit:$('productUnit').value.trim(),
-      sale_price:$('salePrice').value === '' ? null : Number($('salePrice').value),
-      purchase_price:$('purchasePrice').value === '' ? null : Number($('purchasePrice').value)
-    };
-    const {error} = await client.from('products').insert(row);
-    if (error) {
-      alert('Não foi possível salvar: ' + error.message);
-      return;
-    }
-    event.target.reset();
-    $('productUnit').value = 'unidade';
-    $('productForm').classList.add('hidden');
-    await loadData();
-  });
-
-  document.querySelectorAll('.tab').forEach(button => {
-    button.addEventListener('click', () => {
-      document.querySelectorAll('.tab').forEach(tab => tab.classList.toggle('active', tab === button));
-      ['overview','products','movements'].forEach(key => {
-        $(key + 'Panel').classList.toggle('hidden', button.dataset.tab !== key);
-      });
-    });
-  });
-
-  window.addEventListener('online', () => {
-    $('connection').textContent = 'Conectado';
-    syncSession();
-  });
-  window.addEventListener('offline', () => {$('connection').textContent = 'Offline';});
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(console.error));
-  }
-  if (client) client.auth.onAuthStateChange(() => syncSession());
-  syncSession();
+  function stockMap(){const m={};for(const x of state.moves){const n=Number(x.quantity)||0;m[x.product_id]=(m[x.product_id]||0)+(x.movement_type==='purchase'||x.movement_type==='adjustment_in'||x.movement_type==='return'?n:-n)}return m}
+  function saleFor(id){return state.sales.find(s=>s.id===id)}
+  function panel(title,action='',content=''){return `<div class="panel-head"><div><p class="eyebrow">BAR DA ELNA</p><h2>${title}</h2></div>${action}</div>${content}`}
+  function empty(s){return `<div class="empty">${s}</div>`}
+  function table(headers,body){return `<div class="table-wrap"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body||`<tr><td colspan="${headers.length}">${empty('Nenhum registro encontrado.')}</td></tr>`}</tbody></table></div>`}
+  function productOptions(){return state.products.filter(p=>p.active).map(p=>`<option value="${p.id}">${esc(p.name)} · ${money(p.sale_price)}</option>`).join('')}
+  function movementName(t){return statusText[t]||t||'—'}
+  function render(){const n=$('notice');if(state.loadErrors.length){n.classList.remove('hidden');n.innerHTML=`<strong>Alguns dados não carregaram</strong><span>Falha ao consultar: ${esc(state.loadErrors.join(', '))}. Atualize a tela ou confira as permissões do Supabase antes de lançar novos dados.</span>`}else{n.classList.add('hidden');n.innerHTML=''}renderOverview();renderProducts();renderInventory();renderSales();renderFinance();renderEmployees();renderInvestment();renderReports();document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===state.tab));['overview','sales','inventory','products','finance','employees','investment','reports'].forEach(k=>$(k+'Panel').classList.toggle('hidden',k!==state.tab))}
+  function renderOverview(){const s=stockMap(),active=state.products.filter(p=>p.active),total=active.reduce((a,p)=>a+(s[p.id]||0),0),d=today(),salesToday=state.sales.filter(x=>x.sold_at?.slice(0,10)===d&&x.payment_status!=='cancelled'),gross=salesToday.reduce((a,x)=>a+Number(x.total_amount),0),received=salesToday.reduce((a,x)=>a+Number(x.amount_received),0),debts=state.sales.filter(x=>['fiado','partial'].includes(x.payment_status)).reduce((a,x)=>a+Math.max(0,Number(x.total_amount)-Number(x.amount_received)),0),expense=state.entries.filter(x=>x.occurred_at?.slice(0,10)===d&&['expense','withdrawal'].includes(x.entry_type)).reduce((a,x)=>a+Number(x.amount),0);
+    const recent=[...state.sales.filter(x=>x.payment_status!=='cancelled').map(x=>({date:x.sold_at,label:`Venda · ${x.customer_name||'Balcão'}`,value:money(x.total_amount),meta:statusText[x.payment_status]})),...state.moves.map(x=>({date:x.occurred_at,label:`${movementName(x.movement_type)} · ${state.products.find(p=>p.id===x.product_id)?.name||'Produto'}`,value:qty(x.quantity),meta:x.source==='investment_1000'?'Investimento R$ 1.000':x.source}))].sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,8);
+    $('overviewPanel').innerHTML=panel('Resumo da operação',`<button class="outline" data-action="refresh">Atualizar</button>`,`<div class="metric-grid"><article class="metric"><span>Vendas de hoje</span><strong>${money(gross)}</strong><small>${money(received)} recebidos · ${salesToday.length} vendas</small></article><article class="metric"><span>Estoque atual</span><strong>${qty(total)}</strong><small>${active.length} produtos ativos</small></article><article class="metric"><span>Despesas e retiradas hoje</span><strong>${money(expense)}</strong><small>Registros no financeiro</small></article><article class="metric"><span>Fiado em aberto</span><strong>${money(debts)}</strong><small>Saldo de clientes</small></article></div><h3>Atividade recente</h3>${recent.length?table(['Quando','Movimentação','Valor / quantidade','Detalhe'],recent.map(x=>`<tr><td>${stamp(x.date)}</td><td>${esc(x.label)}</td><td>${esc(x.value)}</td><td>${esc(x.meta||'')}</td></tr>`).join('')):empty('As vendas e movimentações registradas aparecerão aqui.')}`)}
+  function renderProducts(){const s=stockMap();$('productsPanel').innerHTML=panel('Produtos e preços',`<button class="primary" data-action="new-product">+ Novo produto</button>`,table(['Produto','Categoria','Estoque','Custo','Venda','Situação','Ação'],state.products.map(p=>`<tr><td><strong>${esc(p.name)}</strong><small>${esc(p.unit)}${p.notes?` · ${esc(p.notes)}`:''}</small></td><td>${esc(p.category)}</td><td>${qty(s[p.id]||0)}</td><td>${money(p.purchase_price)}</td><td>${money(p.sale_price)}</td><td>${p.active?'Ativo':'Inativo'}</td><td><button class="small-btn" data-action="edit-product" data-id="${p.id}">Editar</button> <button class="small-btn" data-action="toggle-product" data-id="${p.id}">${p.active?'Desativar':'Ativar'}</button></td></tr>`).join('')))}
+  function renderInventory(){const s=stockMap(),active=state.products.filter(p=>p.active);const body=active.map(p=>`<tr><td>${esc(p.name)}</td><td>${qty(s[p.id]||0)} ${esc(p.unit)}</td><td>${money(p.purchase_price)}</td><td>${money(p.sale_price)}</td><td><button class="small-btn" data-action="stock-product" data-id="${p.id}">Registrar movimento</button></td></tr>`).join('');const hist=[...state.moves].slice(0,80).map(m=>`<tr><td>${stamp(m.occurred_at)}</td><td>${esc(state.products.find(p=>p.id===m.product_id)?.name||'Produto removido')}</td><td>${movementName(m.movement_type)}</td><td>${qty(m.quantity)}</td><td>${money(m.unit_cost)}</td><td>${esc(m.source)}</td><td>${esc(m.notes||'')}</td></tr>`).join('');const audits=[...state.audits].slice(0,20).map(a=>`<tr><td>${day(a.audited_at)}</td><td>${a.status==='confirmed'?'Confirmada':'Rascunho'}</td><td>${esc(a.notes||'')}</td><td><button class="small-btn" data-action="audit-view" data-id="${a.id}">Ver</button></td></tr>`).join('');$('inventoryPanel').innerHTML=panel('Estoque e auditorias',`<button class="outline" data-action="new-audit">+ Nova auditoria</button> <button class="primary" data-action="new-movement">+ Entrada / saída</button>`,`<h3>Saldo por produto</h3>${table(['Produto','Saldo','Custo unitário','Preço de venda','Ação'],body)}<h3>Auditorias físicas</h3>${table(['Data','Estado','Observação',''],audits)}<h3>Histórico de movimentações</h3>${table(['Data','Produto','Tipo','Quantidade','Custo unitário','Origem','Observação'],hist)}`)}
+  function renderSales(){const debts=state.sales.filter(x=>['fiado','partial'].includes(x.payment_status));const saleRows=[...state.sales].slice(0,80).map(x=>`<tr><td>${stamp(x.sold_at)}</td><td>${esc(x.customer_name||'Balcão')}</td><td>${money(x.total_amount)}</td><td>${money(x.amount_received)}</td><td>${money(Math.max(0,Number(x.total_amount)-Number(x.amount_received)))}</td><td>${statusText[x.payment_status]||x.payment_status}</td><td>${esc(statusText[x.payment_method]||x.payment_method||'—')}</td><td>${x.payment_status==='cancelled'?'—':`<button class="small-btn" data-action="sale-view" data-id="${x.id}">Detalhe</button>`}</td></tr>`).join('');$('salesPanel').innerHTML=panel('Vendas e contas fiadas',`<button class="primary" data-action="new-sale">+ Registrar venda</button>`,`<h3>Fiados em aberto</h3>${debts.length?table(['Cliente','Venda','Total','Recebido','Em aberto','Ação'],debts.map(x=>`<tr><td>${esc(x.customer_name||'Cliente sem nome')}</td><td>${stamp(x.sold_at)}</td><td>${money(x.total_amount)}</td><td>${money(x.amount_received)}</td><td><strong>${money(Math.max(0,Number(x.total_amount)-Number(x.amount_received)))}</strong></td><td><button class="small-btn" data-action="pay-debt" data-id="${x.id}">Registrar pagamento</button></td></tr>`).join('')):empty('Nenhum fiado em aberto.')}<h3>Histórico de vendas</h3>${table(['Data','Cliente','Total','Recebido','Em aberto','Status','Pagamento','Ação'],saleRows)}`)}
+  function renderFinance(){const now=today(),month=now.slice(0,7),inc=state.entries.filter(x=>x.occurred_at?.slice(0,7)===month&&['income','payment'].includes(x.entry_type)).reduce((a,x)=>a+Number(x.amount),0),out=state.entries.filter(x=>x.occurred_at?.slice(0,7)===month&&['expense','withdrawal','investment_repayment'].includes(x.entry_type)).reduce((a,x)=>a+Number(x.amount),0);const list=[...state.entries].slice(0,100).map(x=>`<tr><td>${stamp(x.occurred_at)}</td><td>${esc(x.description)}</td><td>${esc(x.entry_type)}</td><td>${esc(statusText[x.payment_method]||x.payment_method||'—')}</td><td>${esc(x.account_bucket)}</td><td class="${['income','payment'].includes(x.entry_type)?'positive':'negative'}">${['income','payment'].includes(x.entry_type)?'+':'−'}${money(x.amount)}</td></tr>`).join('');$('financePanel').innerHTML=panel('Caixa, entradas e despesas',`<button class="primary" data-action="new-finance">+ Lançamento</button>`,`<div class="metric-grid"><article class="metric"><span>Entradas no mês</span><strong>${money(inc)}</strong><small>Vendas recebidas e pagamentos</small></article><article class="metric"><span>Saídas no mês</span><strong>${money(out)}</strong><small>Despesas, retiradas e recomposição</small></article><article class="metric"><span>Resultado registrado</span><strong>${money(inc-out)}</strong><small>Não inclui valores ainda não lançados</small></article></div><h3>Lançamentos recentes</h3>${table(['Data','Descrição','Tipo','Pagamento','Conta','Valor'],list)}`)}
+  function renderEmployees(){const emp=state.employees.find(e=>e.active),dt=today(),att=state.attendance.filter(a=>a.work_date===dt),pay=state.payments.filter(x=>x.paid_at?.slice(0,7)===dt.slice(0,7)).reduce((a,x)=>a+Number(x.amount),0);const body=state.attendance.slice().sort((a,b)=>b.work_date.localeCompare(a.work_date)).slice(0,40).map(a=>`<tr><td>${day(a.work_date)}</td><td>${esc(state.employees.find(e=>e.id===a.employee_id)?.name||'Funcionária')}</td><td>${esc(a.status)}</td><td>${esc(a.entry_time||'—')}</td><td>${esc(a.exit_time||'—')}</td><td>${esc(a.notes||'')}</td></tr>`).join('');const pbody=state.payments.slice().sort((a,b)=>b.paid_at.localeCompare(a.paid_at)).slice(0,30).map(p=>`<tr><td>${day(p.paid_at)}</td><td>${esc(state.employees.find(e=>e.id===p.employee_id)?.name||'Funcionária')}</td><td>${esc(p.payment_type)}</td><td>${money(p.amount)}</td><td>${esc(p.notes||'')}</td></tr>`).join('');$('employeesPanel').innerHTML=panel('Funcionária, jornada e pagamentos',`<button class="primary" data-action="employee">${emp?'Editar cadastro':'Cadastrar funcionária'}</button>`,`<div class="metric-grid"><article class="metric"><span>Funcionária ativa</span><strong>${emp?esc(emp.name):'Não cadastrada'}</strong><small>Salário mensal ${emp?money(emp.monthly_salary):'—'}</small></article><article class="metric"><span>Registro de hoje</span><strong>${att.length?esc(att[0].status):'Pendente'}</strong><small>Entrada ${att[0]?.entry_time||'—'} · Saída ${att[0]?.exit_time||'—'}</small></article><article class="metric"><span>Pagamentos neste mês</span><strong>${money(pay)}</strong><small>Adiantamentos e salários lançados</small></article></div><div class="notice"><strong>Escala informada</strong><span>Segunda e terça: folga. Quarta a sexta: 15h–19h. Sábado e domingo: 14h–18h. Salário mensal informado: R$ 400,00.</span></div><p><button class="outline" data-action="attendance">Registrar presença / jornada</button> <button class="outline" data-action="employee-payment">Registrar pagamento</button></p><h3>Jornada registrada</h3>${table(['Dia','Funcionária','Status','Entrada','Saída','Observação'],body)}<h3>Pagamentos</h3>${table(['Data','Funcionária','Tipo','Valor','Observação'],pbody)}`)}
+  function renderInvestment(){const start=state.investment.filter(x=>x.event_type==='capital_received').reduce((a,x)=>a+Number(x.amount),0),used=state.investment.filter(x=>['purchase','expense'].includes(x.event_type)).reduce((a,x)=>a+Number(x.amount),0),back=state.investment.filter(x=>x.event_type==='repayment').reduce((a,x)=>a+Number(x.amount),0),sales=state.investment.filter(x=>x.event_type==='sale_attributed').reduce((a,x)=>a+Number(x.amount),0),balance=start-used+back;const rowsHtml=state.investment.slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).map(x=>`<tr><td>${stamp(x.occurred_at)}</td><td>${esc(x.event_type)}</td><td>${x.product_id?esc(state.products.find(p=>p.id===x.product_id)?.name||'Produto'):''}</td><td>${x.quantity?qty(x.quantity):'—'}</td><td>${money(x.amount)}</td><td>${esc(x.notes||'')}</td></tr>`).join('');$('investmentPanel').innerHTML=panel('Rastreio do investimento de R$ 1.000',`<button class="primary" data-action="investment-entry">+ Registrar uso / recomposição</button>`,`<div class="metric-grid"><article class="metric"><span>Capital registrado</span><strong>${money(start)}</strong><small>Crédito inicial no histórico</small></article><article class="metric"><span>Aplicado em compras e despesas</span><strong>${money(used)}</strong><small>Separado do caixa operacional</small></article><article class="metric"><span>Recomposto</span><strong>${money(back)}</strong><small>Pagamentos de retorno registrados</small></article><article class="metric"><span>Saldo a recompor</span><strong>${money(Math.max(0,start-used+back*-1))}</strong><small>Vendas atribuídas: ${money(sales)}</small></article></div><p class="muted">O saldo de recomposição é uma referência gerencial. Vendas atribuídas ao investimento são exibidas separadamente e não reduzem automaticamente o saldo até serem lançadas como recomposição.</p>${table(['Data','Evento','Produto','Quantidade','Valor','Observação'],rowsHtml)}`)}
+  function renderReports(){const now=today(),month=now.slice(0,7),s=stockMap(),active=state.products.filter(p=>p.active),stockValue=active.reduce((a,p)=>a+(s[p.id]||0)*Number(p.purchase_price||0),0),potential=active.reduce((a,p)=>a+(s[p.id]||0)*Number(p.sale_price||0),0),sales=state.sales.filter(x=>x.sold_at?.slice(0,7)===month&&x.payment_status!=='cancelled'),sold=sales.reduce((a,x)=>a+Number(x.total_amount),0),received=sales.reduce((a,x)=>a+Number(x.amount_received),0),exp=state.entries.filter(x=>x.occurred_at?.slice(0,7)===month&&['expense','withdrawal'].includes(x.entry_type)).reduce((a,x)=>a+Number(x.amount),0);$('reportsPanel').innerHTML=panel('Relatórios do bar',`<button class="outline" data-action="export-stock">Exportar estoque CSV</button> <button class="primary" data-action="export-finance">Exportar financeiro CSV</button>`,`<div class="metric-grid"><article class="metric"><span>Estoque pelo custo cadastrado</span><strong>${money(stockValue)}</strong><small>Estimativa baseada no último custo unitário</small></article><article class="metric"><span>Venda potencial do estoque</span><strong>${money(potential)}</strong><small>Faturamento bruto possível, não lucro</small></article><article class="metric"><span>Vendas registradas no mês</span><strong>${money(sold)}</strong><small>Recebido ${money(received)}</small></article><article class="metric"><span>Saídas registradas no mês</span><strong>${money(exp)}</strong><small>Despesas e retiradas</small></article></div><h3>Posição atual do estoque</h3>${table(['Produto','Categoria','Quantidade','Custo unitário','Valor de custo','Preço','Venda potencial'],active.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.category)}</td><td>${qty(s[p.id]||0)} ${esc(p.unit)}</td><td>${money(p.purchase_price)}</td><td>${money((s[p.id]||0)*Number(p.purchase_price||0))}</td><td>${money(p.sale_price)}</td><td>${money((s[p.id]||0)*Number(p.sale_price||0))}</td></tr>`).join(''))}<p class="muted">Os valores deste resumo usam lançamentos existentes. Auditorias não conciliadas e dados históricos sem confirmação não são tratados como venda ou lucro.</p>`)}
+  function fields(items){return items.map(f=>`<label>${f.label}${f.type==='select'?`<select name="${f.name}" ${f.required?'required':''}>${f.options.map(o=>`<option value="${esc(o[0])}" ${String(o[0])===String(f.value??'')?'selected':''}>${esc(o[1])}</option>`).join('')}</select>`:`<input name="${f.name}" type="${f.type||'text'}" value="${esc(f.value??'')}" ${f.step?`step="${f.step}"`:''} ${f.min!==undefined?`min="${f.min}"`:''} ${f.required?'required':''} ${f.placeholder?`placeholder="${esc(f.placeholder)}"`:''}>`}</label>`).join('')}
+  function openDialog(title,body,onSave,saveText='Salvar'){const d=$('dialog'),form=$('dialogForm');$('dialogTitle').textContent=title;$('dialogBody').innerHTML=body;$('dialogSave').textContent=saveText;d.showModal();form.onsubmit=async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(form).entries());try{await onSave(data,form);d.close();await refresh()}catch(err){fail(err)}}}
+  const closeDialog=()=> $('dialog').close();$('dialogClose').onclick=closeDialog;$('dialogCancel').onclick=closeDialog;
+  function makeProductForm(p={}){openDialog(p.id?'Editar produto':'Novo produto',fields([{name:'name',label:'Nome',required:true,value:p.name},{name:'category',label:'Categoria',type:'select',value:p.category||'Cervejas',options:['Cervejas','Refrigerantes','Águas','Ice','Cigarros','Outros'].map(x=>[x,x])},{name:'unit',label:'Unidade',value:p.unit||'unidade',required:true},{name:'sale_price',label:'Preço de venda (R$)',type:'number',min:0,step:'0.01',value:p.sale_price},{name:'purchase_price',label:'Custo unitário (R$)',type:'number',min:0,step:'0.01',value:p.purchase_price},{name:'notes',label:'Observações',value:p.notes||''}]),async d=>{const row={name:d.name.trim(),category:d.category,unit:d.unit.trim(),sale_price:d.sale_price===''?null:Number(d.sale_price),purchase_price:d.purchase_price===''?null:Number(d.purchase_price),notes:d.notes||null};if(p.id){const {error}=await client.from('products').update(row).eq('id',p.id);if(error)throw error}else await save('products',{...row,owner_id:state.user.id})})}
+  async function toggleProduct(id){const p=state.products.find(x=>x.id===id);const {error}=await client.from('products').update({active:!p.active}).eq('id',id);if(error)throw error;await refresh()}
+  function movementForm(p){openDialog('Registrar movimentação de estoque',fields([{name:'product_id',label:'Produto',type:'select',required:true,value:p?.id,options:state.products.filter(x=>x.active).map(x=>[x.id,x.name])},{name:'movement_type',label:'Tipo',type:'select',value:'purchase',options:[['purchase','Compra / entrada'],['own_use','Consumo próprio'],['loss','Perda'],['adjustment_in','Ajuste: entrada'],['adjustment_out','Ajuste: saída'],['return','Devolução recebida'] ]},{name:'quantity',label:'Quantidade',type:'number',min:0.001,step:'0.001',required:true},{name:'unit_cost',label:'Custo unitário (R$)',type:'number',min:0,step:'0.01'},{name:'source',label:'Origem',type:'select',value:'regular',options:[['regular','Operação normal'],['investment_1000','Investimento de R$ 1.000'],['legacy_stock','Estoque inicial histórico'],['unknown','Não identificada']]},{name:'notes',label:'Observação'}]),async d=>{const product=state.products.find(x=>x.id===d.product_id),cost=d.unit_cost===''?Number(product?.purchase_price||0):Number(d.unit_cost);const {error}=await client.rpc('register_bar_movement',{p_product_id:d.product_id,p_movement_type:d.movement_type,p_quantity:Number(d.quantity),p_unit_cost:d.unit_cost===''?null:cost,p_source:d.source,p_notes:d.notes||null});if(error)throw error;notify(d.movement_type==='purchase'?'Compra, estoque e financeiro registrados.':'Movimentação de estoque registrada.')})}
+  function newAudit(){const body=`<label>Data<input name="audited_at" type="date" value="${today()}" required></label><label>Observação<input name="notes" placeholder="Ex.: contagem de fechamento"></label><p class="muted">Informe a quantidade física atual. A confirmação cria os ajustes de estoque junto com a auditoria.</p><div class="table-wrap"><table><thead><tr><th>Produto</th><th>Saldo esperado</th><th>Contagem física</th></tr></thead><tbody>${state.products.filter(p=>p.active).map(p=>`<tr><td>${esc(p.name)}</td><td>${qty(stockMap()[p.id]||0)}</td><td><input name="q_${p.id}" type="number" min="0" step="0.001" value="${qty(stockMap()[p.id]||0)}" required></td></tr>`).join('')}</tbody></table></div>`;openDialog('Auditoria física do estoque',body,async d=>{const counts=state.products.filter(p=>p.active).map(p=>({product_id:p.id,physical_quantity:Number(d[`q_${p.id}`])}));const {error}=await client.rpc('confirm_bar_audit',{p_audited_at:d.audited_at,p_counts:counts,p_notes:d.notes||null});if(error)throw error;notify('Auditoria confirmada e estoque conciliado.')},'Confirmar auditoria')}
+  function auditView(id){const a=state.audits.find(x=>x.id===id),its=state.auditItems.filter(x=>x.audit_id===id);openDialog(`Auditoria · ${day(a.audited_at)}`,`${a.notes?`<p>${esc(a.notes)}</p>`:''}${table(['Produto','Esperado','Contado','Diferença'],its.map(i=>`<tr><td>${esc(state.products.find(p=>p.id===i.product_id)?.name||'Produto')}</td><td>${qty(i.expected_quantity)}</td><td>${qty(i.physical_quantity)}</td><td>${qty(i.difference)}</td></tr>`).join(''))}`,async()=>{},'Fechar');$('dialogSave').onclick=closeDialog}
+  function newSale(){if(!state.products.some(p=>p.active)){notify('Cadastre produtos ativos antes de registrar vendas.',true);return}const body=`<div class="sale-lines" id="saleLines"></div><button type="button" class="outline" id="addSaleLine">+ Adicionar produto</button><div id="saleTotal" class="sale-total">Total: R$ 0,00</div>${fields([{name:'customer_name',label:'Cliente (deixe vazio para venda no balcão)',placeholder:'Nome do cliente'},{name:'amount_received',label:'Valor recebido agora (R$)',type:'number',min:0,step:'0.01',value:0},{name:'payment_method',label:'Forma de pagamento',type:'select',value:'cash',options:[['cash','Dinheiro'],['pix','Pix'],['card','Cartão'],['other','Outro'],['mixed','Misto']]},{name:'notes',label:'Observação'}])}`;openDialog('Registrar venda',body,async d=>{const lines=[...$('saleLines').querySelectorAll('.sale-line')].map(x=>({product_id:x.querySelector('[name=product_id]').value,quantity:Number(x.querySelector('[name=quantity]').value),unit_price:Number(x.querySelector('[name=unit_price]').value)})).filter(x=>x.product_id&&x.quantity>0);if(!lines.length)throw Error('Adicione ao menos um produto.');const total=lines.reduce((a,l)=>a+l.quantity*l.unit_price,0),received=Number(d.amount_received||0);if(received>total)throw Error('O valor recebido não pode passar do total da venda.');const {error}=await client.rpc('register_bar_sale',{p_customer_name:d.customer_name.trim()||null,p_lines:lines,p_amount_received:received,p_payment_method:received?d.payment_method:null,p_notes:d.notes||null});if(error)throw error;notify(total>received?`Venda salva. Fiado em aberto: ${money(total-received)}.`:'Venda salva.')},'Concluir venda');
+    const add=()=>{const wrap=document.createElement('div');wrap.className='sale-line';wrap.innerHTML=`<label>Produto<select name="product_id" required>${productOptions()}</select></label><label>Quantidade<input name="quantity" type="number" min="0.001" step="0.001" value="1" required></label><label>Preço unitário<input name="unit_price" type="number" min="0" step="0.01" value="0" required></label><button type="button" class="ghost remove-line">Remover</button>`;$('saleLines').append(wrap);const sel=wrap.querySelector('select'),price=wrap.querySelector('[name=unit_price]');const set=()=>{price.value=state.products.find(p=>p.id===sel.value)?.sale_price||0;calc()};sel.onchange=set;wrap.querySelectorAll('input').forEach(i=>i.oninput=calc);wrap.querySelector('.remove-line').onclick=()=>{wrap.remove();calc()};set()};const calc=()=>{$('saleTotal').textContent='Total: '+money([...$('saleLines').querySelectorAll('.sale-line')].reduce((a,x)=>a+Number(x.querySelector('[name=quantity]').value||0)*Number(x.querySelector('[name=unit_price]').value||0),0))};$('addSaleLine').onclick=add;add();$('dialogBody').querySelectorAll('input').forEach(i=>i.oninput=calc)}
+  function payDebt(id){const s=saleFor(id),open=Math.max(0,Number(s.total_amount)-Number(s.amount_received));openDialog('Receber pagamento de fiado',fields([{name:'amount',label:`Saldo em aberto: ${money(open)} · Valor recebido`,type:'number',min:0.01,step:'0.01',required:true},{name:'payment_method',label:'Forma de pagamento',type:'select',value:'cash',options:[['cash','Dinheiro'],['pix','Pix'],['card','Cartão'],['other','Outro'],['mixed','Misto']]},{name:'notes',label:'Observação'}]),async d=>{const {data:remaining,error}=await client.rpc('receive_bar_debt',{p_sale_id:id,p_amount:Number(d.amount),p_payment_method:d.payment_method,p_notes:d.notes||null});if(error)throw error;notify(`Pagamento registrado. Saldo restante: ${money(remaining)}.`)})}
+  function saleView(id){const s=saleFor(id),its=state.items.filter(i=>i.sale_id===id);openDialog(`Venda · ${s.customer_name||'Balcão'}`,`<p>${stamp(s.sold_at)} · ${statusText[s.payment_status]||s.payment_status}</p>${table(['Produto','Quantidade','Preço','Subtotal'],its.map(i=>`<tr><td>${esc(state.products.find(p=>p.id===i.product_id)?.name||'Produto')}</td><td>${qty(i.quantity)}</td><td>${money(i.unit_price)}</td><td>${money(i.line_total||Number(i.quantity)*Number(i.unit_price))}</td></tr>`).join(''))}<p><strong>Total ${money(s.total_amount)} · Recebido ${money(s.amount_received)} · Em aberto ${money(Number(s.total_amount)-Number(s.amount_received))}</strong></p>${s.notes?`<p>${esc(s.notes)}</p>`:''}${s.payment_status!=='cancelled'?'<button type="button" class="outline" id="cancelSaleBtn">Cancelar venda e devolver itens ao estoque</button>':''}`,async()=>{},'Fechar');$('dialogSave').onclick=closeDialog;$('cancelSaleBtn')?.addEventListener('click',()=>{closeDialog();action('cancel-sale',id)})}
+  function financeForm(){openDialog('Novo lançamento financeiro',fields([{name:'entry_type',label:'Tipo',type:'select',value:'expense',options:[['income','Entrada avulsa'],['expense','Despesa'],['withdrawal','Retirada pessoal'],['investment_repayment','Recomposição do investimento'],['investment_in','Capital recebido']]},{name:'amount',label:'Valor (R$)',type:'number',min:0.01,step:'0.01',required:true},{name:'payment_method',label:'Forma de pagamento',type:'select',value:'pix',options:[['cash','Dinheiro'],['pix','Pix'],['card','Cartão'],['other','Outro'],['mixed','Misto']]},{name:'account_bucket',label:'Conta / origem',type:'select',value:'operational',options:[['operational','Operação'],['investment_1000','Investimento R$ 1.000'],['reserve','Reserva'],['personal','Pessoal'],['unknown','Não identificada']]},{name:'description',label:'Descrição',required:true},{name:'occurred_at',label:'Data e hora',type:'datetime-local',value:new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,16),required:true},{name:'notes',label:'Observação'}]),async d=>{const row=await save('financial_entries',{owner_id:state.user.id,entry_type:d.entry_type,amount:Number(d.amount),payment_method:d.payment_method,account_bucket:d.account_bucket,description:d.description.trim(),occurred_at:new Date(d.occurred_at).toISOString(),notes:d.notes||null});if(d.entry_type==='investment_repayment'||d.account_bucket==='investment_1000'){await save('investment_ledger',{owner_id:state.user.id,event_type:d.entry_type==='investment_repayment'?'repayment':d.entry_type==='income'?'sale_attributed':d.entry_type==='investment_in'?'capital_received':'expense',amount:Number(d.amount),occurred_at:new Date(d.occurred_at).toISOString(),notes:d.description})}return row})}
+  function employeeForm(e){openDialog(e?'Editar funcionária':'Cadastrar funcionária',fields([{name:'name',label:'Nome',required:true,value:e?.name},{name:'monthly_salary',label:'Salário mensal (R$)',type:'number',min:0,step:'0.01',value:e?.monthly_salary??400},{name:'notes',label:'Observações',value:e?.notes||''}]),async d=>{const row={name:d.name.trim(),monthly_salary:Number(d.monthly_salary||0),notes:d.notes||null,active:true};if(e){const {error}=await client.from('employees').update(row).eq('id',e.id);if(error)throw error}else await save('employees',{owner_id:state.user.id,...row})})}
+  function attendanceForm(){const emp=state.employees.find(x=>x.active);if(!emp){notify('Cadastre a funcionária primeiro.',true);return}openDialog('Registrar presença e jornada',fields([{name:'work_date',label:'Data',type:'date',value:today(),required:true},{name:'status',label:'Status',type:'select',value:'worked',options:[['worked','Trabalhou'],['absent','Falta'],['day_off','Folga'],['holiday','Feriado'],['pending','Pendente']]},{name:'entry_time',label:'Entrada',type:'time'},{name:'exit_time',label:'Saída',type:'time'},{name:'notes',label:'Observação'}]),async d=>save('employee_attendance',{owner_id:state.user.id,employee_id:emp.id,work_date:d.work_date,status:d.status,entry_time:d.entry_time||null,exit_time:d.exit_time||null,notes:d.notes||null}))}
+  function employeePayment(){const emp=state.employees.find(x=>x.active);if(!emp){notify('Cadastre a funcionária primeiro.',true);return}openDialog('Registrar pagamento à funcionária',fields([{name:'payment_type',label:'Tipo',type:'select',value:'advance',options:[['advance','Adiantamento'],['salary','Salário'],['adjustment','Ajuste'],['substitution','Substituição']]},{name:'amount',label:'Valor (R$)',type:'number',min:0.01,step:'0.01',required:true},{name:'paid_at',label:'Data',type:'date',value:today(),required:true},{name:'notes',label:'Observação'}]),async d=>{const {error}=await client.rpc('record_employee_payment',{p_employee_id:emp.id,p_payment_type:d.payment_type,p_amount:Number(d.amount),p_paid_at:d.paid_at,p_notes:d.notes||null});if(error)throw error;notify('Pagamento e despesa registrados.')})}
+  function investmentForm(){openDialog('Investimento · uso ou recomposição',fields([{name:'event_type',label:'Evento',type:'select',value:'repayment',options:[['repayment','Recomposição do capital'],['expense','Despesa do investimento'],['sale_attributed','Venda atribuída ao investimento']]},{name:'amount',label:'Valor (R$)',type:'number',min:0.01,step:'0.01',required:true},{name:'occurred_at',label:'Data',type:'date',value:today(),required:true},{name:'notes',label:'Descrição',required:true}]),async d=>{const date=new Date(`${d.occurred_at}T12:00:00`).toISOString(),amount=Number(d.amount);await save('investment_ledger',{owner_id:state.user.id,event_type:d.event_type,amount,occurred_at:date,notes:d.notes});if(d.event_type==='repayment')await save('financial_entries',{owner_id:state.user.id,entry_type:'investment_repayment',amount,account_bucket:'investment_1000',description:d.notes,occurred_at:date})})}
+  function exportCsv(kind){let headers,lines;if(kind==='stock'){const s=stockMap();headers=['Produto','Categoria','Quantidade','Unidade','Custo unitario','Preco de venda'];lines=state.products.map(p=>[p.name,p.category,s[p.id]||0,p.unit,p.purchase_price||'',p.sale_price||''])}else{headers=['Data','Descricao','Tipo','Valor','Pagamento','Conta'];lines=state.entries.map(x=>[x.occurred_at,x.description,x.entry_type,x.amount,x.payment_method||'',x.account_bucket])}const csv=[headers,...lines].map(row=>row.map(v=>`"${String(v??'').replace(/"/g,'""')}"`).join(';')).join('\r\n');const blob=new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`bar-da-elna-${kind}-${today()}.csv`;a.click();URL.revokeObjectURL(a.href)}
+  async function action(name,id){try{switch(name){case'refresh':await refresh();return;case'new-product':makeProductForm();break;case'edit-product':makeProductForm(state.products.find(x=>x.id===id));break;case'toggle-product':await toggleProduct(id);return;case'new-movement':movementForm();break;case'stock-product':movementForm(state.products.find(x=>x.id===id));break;case'new-audit':newAudit();break;case'audit-view':auditView(id);break;case'new-sale':newSale();break;case'pay-debt':payDebt(id);break;case'sale-view':saleView(id);break;case'cancel-sale':if(confirm('Cancelar esta venda? Os itens voltarão ao estoque e o valor recebido será lançado como estorno.')){const {error}=await client.rpc('cancel_bar_sale',{p_sale_id:id,p_reason:'Cancelada pelo painel'});if(error)throw error;notify('Venda cancelada, itens devolvidos ao estoque e estorno registrado.');await refresh()}return;case'new-finance':financeForm();break;case'employee':employeeForm(state.employees.find(e=>e.active));break;case'attendance':attendanceForm();break;case'employee-payment':employeePayment();break;case'investment-entry':investmentForm();break;case'export-stock':exportCsv('stock');break;case'export-finance':exportCsv('financeiro');break}}catch(e){fail(e)}}
+  document.addEventListener('click',e=>{const b=e.target.closest('[data-action]');if(b)action(b.dataset.action,b.dataset.id)});
+  document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{state.tab=b.dataset.tab;render()});
+  $('authForm').onsubmit=async e=>{e.preventDefault();if(!client)return; $('authMessage').textContent='Entrando…';const {error}=await client.auth.signInWithPassword({email:$('email').value,password:$('password').value});if(error){$('authMessage').textContent=error.message;return}await syncSession()};
+  $('signupBtn').onclick=async()=>{if(!client)return;const email=$('email').value,password=$('password').value;if(!email||password.length<6){$('authMessage').textContent='Informe e-mail e uma senha de pelo menos 6 caracteres.';return}const {error}=await client.auth.signUp({email,password});$('authMessage').textContent=error?error.message:'Cadastro solicitado. Confirme seu e-mail se o Supabase pedir.'};
+  $('logoutBtn').onclick=async()=>{await client.auth.signOut();state.user=null;$('appView').classList.add('hidden');$('authView').classList.remove('hidden')};
+  async function syncSession(){if(!client){$('connection').textContent='Configuração pendente';$('authMessage').textContent='Não foi possível conectar ao banco. Confira config.js.';return}const {data:{session}}=await client.auth.getSession();state.user=session?.user||null;$('authView').classList.toggle('hidden',!!state.user);$('appView').classList.toggle('hidden',!state.user);$('logoutBtn').classList.toggle('hidden',!state.user);$('connection').textContent=navigator.onLine?'Conectado':'Offline';if(state.user)await refresh()}
+  $('today').textContent=new Intl.DateTimeFormat('pt-BR',{dateStyle:'full'}).format(new Date());window.addEventListener('online',()=>{$('connection').textContent='Conectado';syncSession()});window.addEventListener('offline',()=>$('connection').textContent='Offline');if(client)client.auth.onAuthStateChange(()=>syncSession());syncSession();if('serviceWorker'in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(console.error));
 })();
+
