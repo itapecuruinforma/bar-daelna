@@ -126,6 +126,11 @@ button:active { transform: translateY(1px); }
 .product-visual .pack-cap { fill: #e1c276; }
 .product-visual .pack-label { fill: #174c37; }
 .product-visual .pack-glint { fill: none; stroke: rgba(255,255,255,.58); stroke-width: 3; stroke-linecap: round; }
+.product-visual .pack-wordmark { fill: #fff8e6; font: 800 7px/1 Arial, sans-serif; letter-spacing: .45px; text-anchor: middle; }
+.product-visual .corona-wordmark { fill: #183c68; font: 700 8px/1 Georgia, serif; letter-spacing: .7px; }
+.product-visual .corona-crown { fill: #d8b354; stroke: #9e7a2d; stroke-width: .7; }
+.product-visual.amber .pack-label { fill: #f4edda; }
+.product-visual.red .pack-wordmark { font-style: italic; }
 .product-visual.blue { background: radial-gradient(ellipse at 50% 88%, #c6def0, transparent 47%), linear-gradient(145deg, #eef7fc, #dfeef6); }
 .product-visual.blue .pack-shape { fill: #6bb1da; }
 .product-visual.blue .pack-cap { fill: #3389bf; }
