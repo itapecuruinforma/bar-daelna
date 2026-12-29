@@ -2,26 +2,25 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <meta name="theme-color" content="#103b2c"><meta name="description" content="Gestão do BAR DA ELNA: vendas, estoque, caixa e equipe.">
+  <meta name="theme-color" content="#103b2c"><meta name="description" content="BAR DA ELNA Premium: gestão inteligente de vendas, estoque, caixa e equipe.">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
-  <title>BAR DA ELNA · Gestão</title>
+  <title>BAR DA ELNA · Gestão Premium</title>
 </head>
 <body>
-  <header class="topbar"><div class="brand"><div class="brand-mark">E</div><div><strong>BAR DA ELNA</strong><small>Gestão do bar</small></div></div><div class="top-actions"><span id="connection" class="status">Verificando…</span><button id="logoutBtn" class="ghost hidden">Sair</button></div></header>
+  <header class="topbar"><div class="brand"><div class="brand-mark">E</div><div><strong>BAR DA ELNA</strong><small>Gestão inteligente · Premium</small></div></div><div class="top-actions"><span id="connection" class="status">Verificando…</span><button id="logoutBtn" class="ghost hidden">Sair</button></div></header>
   <main>
-    <section id="authView" class="auth-wrap"><div class="auth-card"><p class="eyebrow">ACESSO SEGURO</p><h1>Seu bar, sob controle.</h1><p class="muted">Entre para abrir o painel de gestão.</p><form id="authForm"><label>E-mail<input id="email" type="email" autocomplete="email" required></label><label>Senha<input id="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="primary full" type="submit">Entrar</button></form><button id="signupBtn" class="link-btn">Criar primeiro acesso</button><p id="authMessage" class="message" aria-live="polite"></p></div></section>
+    <section id="authView" class="auth-wrap"><div class="auth-card"><p class="eyebrow">ACESSO SEGURO · BAR DA ELNA</p><h1>Seu bar, sob controle.</h1><p class="muted">Gestão clara, estoque organizado e finanças acompanhadas em um só lugar.</p><form id="authForm"><label>E-mail<input id="email" type="email" autocomplete="email" required></label><label>Senha<input id="password" type="password" autocomplete="current-password" required minlength="6"></label><button class="primary full" type="submit">Entrar no sistema</button></form><button id="signupBtn" class="link-btn">Criar primeiro acesso</button><p id="authMessage" class="message" aria-live="polite"></p></div></section>
     <section id="appView" class="hidden">
-      <div class="welcome"><div><p class="eyebrow">PAINEL PRINCIPAL</p><h1>Bom trabalho!</h1><p class="muted">Resumo da operação do BAR DA ELNA.</p></div><div class="date-chip" id="today"></div></div>
+      <div class="welcome"><div><p class="eyebrow">PAINEL DE CONTROLE</p><h1>Bom trabalho!</h1><p class="muted">Acompanhe os resultados e a operação do BAR DA ELNA.</p></div><div class="date-chip" id="today"></div></div>
       <div id="notice" class="notice hidden"></div>
       <nav class="tabs" aria-label="Módulos">
-        <button class="tab active" data-tab="overview">Resumo</button><button class="tab" data-tab="sales">Vendas e fiado</button><button class="tab" data-tab="inventory">Estoque</button><button class="tab" data-tab="products">Produtos</button><button class="tab" data-tab="finance">Caixa e despesas</button><button class="tab" data-tab="employees">Funcionária</button><button class="tab" data-tab="investment">Investimento</button><button class="tab" data-tab="reports">Relatórios</button>
+        <button class="tab active" data-tab="overview">Visão geral</button><button class="tab" data-tab="sales">Vendas e fiado</button><button class="tab" data-tab="inventory">Estoque</button><button class="tab" data-tab="products">Produtos</button><button class="tab" data-tab="finance">Caixa e despesas</button><button class="tab" data-tab="employees">Funcionária</button><button class="tab" data-tab="investment">Investimento</button><button class="tab" data-tab="reports">Relatórios</button>
       </nav>
       <section id="overviewPanel" class="panel"></section><section id="salesPanel" class="panel hidden"></section><section id="inventoryPanel" class="panel hidden"></section><section id="productsPanel" class="panel hidden"></section><section id="financePanel" class="panel hidden"></section><section id="employeesPanel" class="panel hidden"></section><section id="investmentPanel" class="panel hidden"></section><section id="reportsPanel" class="panel hidden"></section>
-      <footer>BAR DA ELNA · Registre as movimentações no momento em que acontecem.</footer>
+      <footer>BAR DA ELNA PREMIUM · Controle responsável, dados preservados.</footer>
     </section>
   </main>
   <dialog id="dialog" class="app-dialog"><form id="dialogForm" method="dialog"><div class="panel-head"><h2 id="dialogTitle"></h2><button type="button" class="ghost" id="dialogClose" aria-label="Fechar">✕</button></div><div id="dialogBody"></div><div class="form-actions"><button class="primary" type="submit" id="dialogSave">Salvar</button><button type="button" class="ghost" id="dialogCancel">Cancelar</button></div></form></dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
 </body></html>
-
