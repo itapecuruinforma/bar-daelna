@@ -1,6 +1,5 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
-const CACHE='bar-da-elna-shell-v3';
-const FILES=['./','./index.html','./styles.css','./config.js','./app.js','./manifest.webmanifest','./icon.svg'];
+const CACHE='bar-da-elna-shell-v4';
+const FILES=['./','./index.html','./styles.css','./config.js','./app.js','./manifest.webmanifest','./icon.svg','./assets/catalogo-cervejas-ilustrativo.jpg','./assets/catalogo-refrigerantes-ilustrativo.jpg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES))));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k))))));
 self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(caches.match(e.request).then(cached=>cached||fetch(e.request).then(r=>{if(r.ok){const copy=r.clone();caches.open(CACHE).then(c=>c.put(e.request,copy))}return r}).catch(()=>caches.match('./index.html'))))});
