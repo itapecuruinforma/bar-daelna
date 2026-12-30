@@ -13,10 +13,10 @@
     <section id="appView" class="hidden">
       <div class="welcome"><div><p class="eyebrow">PAINEL PRINCIPAL</p><h1>Bom trabalho!</h1><p class="muted">Resumo da operação do BAR DA ELNA.</p></div><div class="date-chip" id="today"></div></div>
       <div id="notice" class="notice hidden"></div>
-      <nav class="tabs" aria-label="Módulos">
-        <button class="tab active" data-tab="overview">Resumo</button><button class="tab" data-tab="sales">Vendas e fiado</button><button class="tab" data-tab="inventory">Estoque</button><button class="tab" data-tab="products">Produtos</button><button class="tab" data-tab="finance">Caixa e despesas</button><button class="tab" data-tab="employees">Funcionária</button><button class="tab" data-tab="investment">Investimento</button><button class="tab" data-tab="reports">Relatórios</button>
+      <nav class="tabs" aria-label="Seções do sistema">
+        <button class="tab active" id="tabOverview" data-tab="overview" aria-controls="overviewPanel" aria-current="page">Visão geral</button><button class="tab" id="tabSales" data-tab="sales" aria-controls="salesPanel">Vendas e fiados</button><button class="tab" id="tabInventory" data-tab="inventory" aria-controls="inventoryPanel">Estoque</button><button class="tab" id="tabProducts" data-tab="products" aria-controls="productsPanel">Produtos</button><button class="tab" id="tabFinance" data-tab="finance" aria-controls="financePanel">Entradas e despesas</button><button class="tab" id="tabEmployees" data-tab="employees" aria-controls="employeesPanel">Equipe</button><button class="tab" id="tabInvestment" data-tab="investment" aria-controls="investmentPanel">Investimento</button><button class="tab" id="tabReports" data-tab="reports" aria-controls="reportsPanel">Relatórios</button>
       </nav>
-      <section id="overviewPanel" class="panel"></section><section id="salesPanel" class="panel hidden"></section><section id="inventoryPanel" class="panel hidden"></section><section id="productsPanel" class="panel hidden"></section><section id="financePanel" class="panel hidden"></section><section id="employeesPanel" class="panel hidden"></section><section id="investmentPanel" class="panel hidden"></section><section id="reportsPanel" class="panel hidden"></section>
+      <section id="overviewPanel" class="panel" aria-labelledby="tabOverview"></section><section id="salesPanel" class="panel hidden" aria-labelledby="tabSales"></section><section id="inventoryPanel" class="panel hidden" aria-labelledby="tabInventory"></section><section id="productsPanel" class="panel hidden" aria-labelledby="tabProducts"></section><section id="financePanel" class="panel hidden" aria-labelledby="tabFinance"></section><section id="employeesPanel" class="panel hidden" aria-labelledby="tabEmployees"></section><section id="investmentPanel" class="panel hidden" aria-labelledby="tabInvestment"></section><section id="reportsPanel" class="panel hidden" aria-labelledby="tabReports"></section>
       <footer>BAR DA ELNA · Registre as movimentações no momento em que acontecem.</footer>
     </section>
   </main>
@@ -24,4 +24,5 @@
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
 </body></html>
+
 
